@@ -381,6 +381,8 @@ def pantalla_page(name: str, show_volver: bool = True) -> str:
   header{{position:sticky;top:0;z-index:2}}
   .feed{{max-width:520px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:16px}}
   .ticket{{font-size:1rem;box-shadow:0 2px 10px rgba(0,0,0,.08)}}
+  /* 24 dic 2026: en la tablet de ensaladas lo «grande» se lee de lejos */
+  .ticket .tk-size-double{{font-size:2.1em;line-height:1.15}}
   .tkwrap{{border-left:5px solid #d1d5db;padding-left:12px;border-radius:4px}}
   .tkwrap.pendiente{{border-left-color:#f59e0b}}
   .tkwrap.aceptado{{border-left-color:#2563eb}}
