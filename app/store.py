@@ -19,13 +19,12 @@ from datetime import datetime, timedelta
 
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 _CONFIG_PATH = os.path.join(DATA_DIR, "printers.json")
-_MAX_HISTORY = 15
 
-# Limpieza diaria (28 dic 2026, pedido del usuario): desde el 24 dic las
-# comandas de días anteriores seguían en pantalla. El día empieza a las 5 a. m.
-# (hora sin atención): a partir de ahí se borra todo lo anterior, aceptado o no.
-# Se revisa al leer o recibir una comanda, sin un proceso aparte que pueda fallar.
-HORA_LIMPIEZA = int(os.environ.get("HORA_LIMPIEZA", "5"))
+# Sin límite de cantidad (28 dic 2026, pedido del usuario): antes solo quedaban
+# las últimas 15 y en una noche fuerte se perdían comandas sin despachar. Cada
+# una se borra sola a las 24 horas de llegar, aceptada o no. Se revisa al leer o
+# recibir una comanda, sin un proceso aparte que pueda fallar.
+HORAS_VISIBLE = int(os.environ.get("HORAS_VISIBLE", "24"))
 
 ESTADOS = ("pendiente", "aceptado", "completado")
 
@@ -38,15 +37,11 @@ def _ahora() -> datetime:
     return datetime.now()
 
 
-def _limpiar_dias_anteriores() -> None:
+def _borrar_vencidas() -> None:
     """Llamar con `_lock` tomado."""
-    ahora = _ahora()
-    corte = ahora.replace(hour=HORA_LIMPIEZA, minute=0, second=0, microsecond=0)
-    if ahora < corte:
-        corte -= timedelta(days=1)
-    desde = corte.strftime("%Y-%m-%d %H:%M:%S")
+    desde = (_ahora() - timedelta(hours=HORAS_VISIBLE)).strftime("%Y-%m-%d %H:%M:%S")
     for hist in _history.values():
-        hist[:] = [t for t in hist if t["at"] >= desde]
+        hist[:] = [t for t in hist if t["at"] > desde]
 
 
 def _save_config() -> None:
@@ -95,7 +90,7 @@ def list_printers() -> list[str]:
 def record_ticket(name: str, blocks: list, copies: int, source: str) -> None:
     ensure_printer(name)
     with _lock:
-        _limpiar_dias_anteriores()
+        _borrar_vencidas()
         hist = _history.setdefault(name, [])
         hist.insert(0, {
             "id": uuid.uuid4().hex[:10],
@@ -105,7 +100,6 @@ def record_ticket(name: str, blocks: list, copies: int, source: str) -> None:
             "source": source,
             "estado": "pendiente",
         })
-        del hist[_MAX_HISTORY:]
 
 
 def set_estado(name: str, ticket_id: str, estado: str) -> bool:
@@ -126,13 +120,13 @@ def clear_history(name: str) -> None:
 
 def get_history(name: str) -> list[dict]:
     with _lock:
-        _limpiar_dias_anteriores()
+        _borrar_vencidas()
         return list(_history.get(name, []))
 
 
 def snapshot() -> dict:
     with _lock:
-        _limpiar_dias_anteriores()
+        _borrar_vencidas()
         return {
             "printers": [
                 {"name": name, "history": list(_history.get(name, []))}

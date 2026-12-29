@@ -424,10 +424,15 @@ function accionesHtml(h){{
   return '';
 }}
 
+let ULTIMO = null; // sin cambios no se redibuja: con 100 comandas se perdían toques
 async function refresh(){{
   try{{
     const r = await fetch('/api/state/'+encodeURIComponent(PRINTER));
-    const data = await r.json();
+    if(!r.ok) return;
+    const txt = await r.text();
+    if(txt === ULTIMO) return;
+    const data = JSON.parse(txt);
+    ULTIMO = txt;
     const feed = document.getElementById('feed');
     if(!data.history.length){{ feed.innerHTML = '<div class="empty">Esperando el primer ticket…</div>'; return; }}
     feed.innerHTML = data.history.map(h => `
