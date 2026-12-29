@@ -15,17 +15,38 @@ import json
 import os
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 _CONFIG_PATH = os.path.join(DATA_DIR, "printers.json")
 _MAX_HISTORY = 15
+
+# Limpieza diaria (28 dic 2026, pedido del usuario): desde el 24 dic las
+# comandas de días anteriores seguían en pantalla. El día empieza a las 5 a. m.
+# (hora sin atención): a partir de ahí se borra todo lo anterior, aceptado o no.
+# Se revisa al leer o recibir una comanda, sin un proceso aparte que pueda fallar.
+HORA_LIMPIEZA = int(os.environ.get("HORA_LIMPIEZA", "5"))
 
 ESTADOS = ("pendiente", "aceptado", "completado")
 
 _lock = threading.Lock()
 _printers: set[str] = set()
 _history: dict[str, list[dict]] = {}
+
+
+def _ahora() -> datetime:
+    return datetime.now()
+
+
+def _limpiar_dias_anteriores() -> None:
+    """Llamar con `_lock` tomado."""
+    ahora = _ahora()
+    corte = ahora.replace(hour=HORA_LIMPIEZA, minute=0, second=0, microsecond=0)
+    if ahora < corte:
+        corte -= timedelta(days=1)
+    desde = corte.strftime("%Y-%m-%d %H:%M:%S")
+    for hist in _history.values():
+        hist[:] = [t for t in hist if t["at"] >= desde]
 
 
 def _save_config() -> None:
@@ -74,10 +95,11 @@ def list_printers() -> list[str]:
 def record_ticket(name: str, blocks: list, copies: int, source: str) -> None:
     ensure_printer(name)
     with _lock:
+        _limpiar_dias_anteriores()
         hist = _history.setdefault(name, [])
         hist.insert(0, {
             "id": uuid.uuid4().hex[:10],
-            "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "at": _ahora().strftime("%Y-%m-%d %H:%M:%S"),
             "blocks": blocks,
             "copies": copies,
             "source": source,
@@ -104,11 +126,13 @@ def clear_history(name: str) -> None:
 
 def get_history(name: str) -> list[dict]:
     with _lock:
+        _limpiar_dias_anteriores()
         return list(_history.get(name, []))
 
 
 def snapshot() -> dict:
     with _lock:
+        _limpiar_dias_anteriores()
         return {
             "printers": [
                 {"name": name, "history": list(_history.get(name, []))}
