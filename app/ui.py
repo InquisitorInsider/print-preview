@@ -398,13 +398,37 @@ def pantalla_page(name: str, show_volver: bool = True) -> str:
   .tkactions .complete{{background:#2563eb;color:#fff}}
   .dot{{width:8px;height:8px;border-radius:50%;background:#22c55e;display:inline-block;margin-right:6px;animation:pulse 1.6s infinite}}
   @keyframes pulse{{0%,100%{{opacity:1}}50%{{opacity:.3}}}}
+  .limpiar{{margin-left:auto;font-size:.95rem;padding:10px 16px}}
+  dialog{{border:none;border-radius:14px;padding:20px;width:min(420px,92vw);color:var(--ink)}}
+  dialog::backdrop{{background:rgba(0,0,0,.45)}}
+  dialog h2{{margin:0 0 12px;font-size:1.15rem}}
+  .opc{{display:flex;align-items:center;gap:12px;padding:13px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer}}
+  .opc:has(input:checked){{border-color:var(--accent);background:#eef2ff}}
+  .opc input{{width:20px;height:20px;margin:0}}
+  .opc small{{display:block;color:#92400e}}
+  .opc .n{{margin-left:auto;font-weight:700}}
+  .dlgpie{{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}}
+  .dlgpie button{{padding:12px 16px;font-size:.95rem}}
+  .btn.borrar{{background:var(--err);color:#fff;border-color:var(--err)}}
+  .btn:disabled{{opacity:.45;cursor:default}}
+  #limError{{color:var(--err);font-size:.85rem}}
 </style>
 </head><body>
 <header>
   <h1>🖨️ {safe_title}</h1>
   <span class="sub"><span class="dot"></span>en vivo</span>
   {volver_link}
+  <button class="btn limpiar" id="btnLimpiar" onclick="abrirLimpiar()" disabled>🧹 Limpiar tickets</button>
 </header>
+<dialog id="dlgLimpiar">
+  <h2>¿Qué tickets quieres limpiar?</h2>
+  <div id="limOpciones"></div>
+  <div id="limError"></div>
+  <div class="dlgpie">
+    <button class="btn" onclick="document.getElementById('dlgLimpiar').close()">Cancelar</button>
+    <button class="btn borrar" id="limBorrar" onclick="limpiar()" disabled>Elige una opción</button>
+  </div>
+</dialog>
 <div class="feed" id="feed"><div class="empty">Esperando el primer ticket…</div></div>
 <script>
 {_RENDER_JS}
@@ -424,6 +448,48 @@ function accionesHtml(h){{
   return '';
 }}
 
+let HISTORIAL = [];
+let GRUPOS = []; // lo que había al abrir la ventana: solo eso se borra
+let ELEGIDO = null;
+function diaTexto(f){{
+  const d = new Date(f+'T12:00:00'), hoy = new Date(); hoy.setHours(12,0,0,0);
+  const dias = Math.round((hoy-d)/86400000);
+  const t = d.toLocaleDateString('es-PE', {{weekday:'long', day:'numeric', month:'long'}});
+  return (dias===0?'Hoy, ':dias===1?'Ayer, ':'') + t;
+}}
+function abrirLimpiar(){{
+  const fechas = [...new Set(HISTORIAL.map(h => h.at.slice(0,10)))].sort();
+  GRUPOS = fechas.map(f => ({{titulo: diaTexto(f), t: HISTORIAL.filter(h => h.at.startsWith(f))}}));
+  GRUPOS.push({{titulo:'Todos los tickets', t:[...HISTORIAL]}});
+  ELEGIDO = null;
+  document.getElementById('limOpciones').innerHTML = GRUPOS.map((g,i) => {{
+    const sin = g.t.filter(h => h.estado!=='completado').length;
+    return `<label class="opc"><input type="radio" name="lim" onchange="elegir(${{i}})"><span>${{esc(g.titulo)}}${{sin?`<small>${{sin}} sin completar</small>`:''}}</span><span class="n">${{g.t.length}}</span></label>`;
+  }}).join('');
+  document.getElementById('limError').textContent = '';
+  const b = document.getElementById('limBorrar'); b.disabled = true; b.textContent = 'Elige una opción';
+  document.getElementById('dlgLimpiar').showModal();
+}}
+function elegir(i){{
+  ELEGIDO = GRUPOS[i];
+  const b = document.getElementById('limBorrar'), n = ELEGIDO.t.length;
+  b.disabled = false; b.textContent = `Borrar ${{n}} ticket${{n===1?'':'s'}}`;
+}}
+async function limpiar(){{
+  const b = document.getElementById('limBorrar'); b.disabled = true;
+  try{{
+    const r = await fetch('/api/tickets/'+encodeURIComponent(PRINTER)+'/limpiar', {{
+      method:'POST', headers:{{'Content-Type':'application/json'}}, body: JSON.stringify({{ids: ELEGIDO.t.map(h => h.id)}})
+    }});
+    if(!r.ok) throw new Error();
+    document.getElementById('dlgLimpiar').close();
+    refresh();
+  }}catch(e){{
+    b.disabled = false;
+    document.getElementById('limError').textContent = 'No se pudo limpiar. Inténtalo otra vez.';
+  }}
+}}
+
 let ULTIMO = null; // sin cambios no se redibuja: con 100 comandas se perdían toques
 async function refresh(){{
   try{{
@@ -433,6 +499,8 @@ async function refresh(){{
     if(txt === ULTIMO) return;
     const data = JSON.parse(txt);
     ULTIMO = txt;
+    HISTORIAL = data.history;
+    document.getElementById('btnLimpiar').disabled = !HISTORIAL.length;
     const feed = document.getElementById('feed');
     if(!data.history.length){{ feed.innerHTML = '<div class="empty">Esperando el primer ticket…</div>'; return; }}
     feed.innerHTML = data.history.map(h => `

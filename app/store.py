@@ -113,6 +113,17 @@ def set_estado(name: str, ticket_id: str, estado: str) -> bool:
     return False
 
 
+def borrar_tickets(name: str, ids: list[str]) -> int:
+    """Borra solo los tickets indicados (31 dic 2026). La pantalla manda los que
+    estaba mostrando: una comanda que llega mientras se confirma no se pierde."""
+    quitar = set(ids)
+    with _lock:
+        hist = _history.get(name, [])
+        antes = len(hist)
+        hist[:] = [t for t in hist if t["id"] not in quitar]
+        return antes - len(hist)
+
+
 def clear_history(name: str) -> None:
     with _lock:
         _history[name] = []

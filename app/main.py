@@ -230,6 +230,15 @@ def api_set_estado(name: str, ticket_id: str, payload: dict, user: dict = Depend
     return {"ok": True}
 
 
+@app.post("/api/tickets/{name}/limpiar")
+def api_limpiar(name: str, payload: dict, user: dict = Depends(require_user)) -> dict:
+    _check_pantalla_access(user, name)
+    ids = (payload or {}).get("ids")
+    if not isinstance(ids, list) or not ids:
+        raise HTTPException(status_code=400, detail="Elige qué tickets limpiar")
+    return {"borrados": store.borrar_tickets(name, [str(i) for i in ids])}
+
+
 # ---------- Configuración: solo admin ----------
 @app.get("/configuracion", response_class=HTMLResponse)
 def configuracion(_: dict = Depends(require_admin)) -> str:
